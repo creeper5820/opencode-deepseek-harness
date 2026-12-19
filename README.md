@@ -1,43 +1,40 @@
 # opencode-deepseek-harness
 
-An OpenCode plugin that wraps DeepSeek model runs in a contract-driven
-`THINK` → `ACT` → `ESCALATE` workflow. Each iteration is locked to a declared
-goal, tool scope, step budget, and exit criteria. Tools outside the contract
-are hidden from the model, and usage is accounted objectively after every tool
-call.
+一个面向 DeepSeek 模型的 OpenCode 插件，为每次任务套用由契约驱动的
+`THINK` → `ACT` → `ESCALATE` 工作流。每轮迭代都锁定声明好的目标、工具范围、
+步数预算和退出条件：契约之外的模型工具会被隐藏，每次工具调用后都会客观记录用量。
 
-- Registers four native meta-tools: `commit_contract`, `complete_iteration`,
-  `discard_iteration`, and `report_risk`.
-- Applies the contract's tool scope to each turn, with a KV-cache-friendly
-  `cache` mode or a stricter `strict` mode.
-- Enforces plan-mode read-only boundaries for shell commands and file paths.
-- Appends a compact status bar to completed tool results so message history
-  stays append-only.
-- Prunes discarded iteration messages only when `discard_iteration` is used.
-- Preserves harness state across context compaction.
-- Adds a `/deepseek-mode` command for runtime toggle and status inspection.
+- 原生注册四个元工具：`commit_contract`、`complete_iteration`、
+  `discard_iteration` 和 `report_risk`。
+- 按契约在每轮对话中过滤可用工具，支持对 KV 缓存更友好的 `cache` 模式和
+  更严格的 `strict` 模式。
+- 在 Plan 模式下强制执行 shell 命令和文件路径的只读边界。
+- 将精简状态栏追加到已完成的工具结果末尾，保持消息历史严格只追加。
+- 只有在调用 `discard_iteration` 时才裁剪被丢弃迭代的消息。
+- 在上下文压缩后保留 harness 状态。
+- 提供 `/deepseek-mode` 命令，用于运行时开关和状态查看。
 
-## Requirements
+## 环境要求
 
-- OpenCode v2 (tested against v2.4.5 hook APIs).
-- Node.js with native TypeScript strip-and-run support (Node 22.6+; developed
-  on Node 26). The plugin has no npm dependencies.
+- OpenCode v2（基于 v2.4.5 的 hook API 测试）。
+- 支持直接运行 TypeScript 的 Node.js（Node 22.6+；开发环境为 Node 26）。
+  插件不依赖任何 npm 包。
 
-## Install
+## 安装
 
-### From GitHub
+### 从 GitHub 安装
 
 ```sh
 opencode plugin add github:creeper5820/opencode-deepseek-harness
 ```
 
-Pin a commit or tag for stability:
+固定到某个提交或标签以保持稳定：
 
 ```sh
 opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 ```
 
-### From a local path
+### 从本地路径安装
 
 ```jsonc
 {
@@ -47,60 +44,58 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 }
 ```
 
-## Configuration
+## 配置
 
-| Environment variable | Values | Default | Description |
+| 环境变量 | 取值 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `OPENCODE_DEEPSEEK_HARNESS` | `auto` \| `on` \| `off` | `auto` | When the harness is active. `auto` enables it only for DeepSeek models. |
-| `OPENCODE_DEEPSEEK_GATING` | `cache` \| `strict` | `cache` | Tool visibility strategy during an iteration. |
+| `OPENCODE_DEEPSEEK_HARNESS` | `auto` \| `on` \| `off` | `auto` | 何时启用 harness。`auto` 仅对 DeepSeek 模型启用。 |
+| `OPENCODE_DEEPSEEK_GATING` | `cache` \| `strict` | `cache` | 迭代期间的工具可见性策略。 |
 
-Runtime toggle and status command:
+运行时开关与状态命令：
 
 ```
 /deepseek-mode [on|off|auto|status]
 ```
 
-## Workflow
+## 工作流
 
-1. `THINK` — the model drafts an iteration contract and calls
-   `commit_contract`.
-2. `ACT` — the contract is clamped to mode limits and tool scope; only
-   contracted tools are exposed. Meta-tools close the iteration:
-   - `complete_iteration` records verified facts and returns to `THINK`.
-   - `discard_iteration` drops noisy steps from the active context while
-     keeping confirmed facts and ruled-out items.
-   - `report_risk` escalates when the iteration exceeds budget or failure
-     limits.
-3. `ESCALATE` — the model reports confirmed findings, deviation, and requested
-   budget; a new human message returns to `THINK`.
+1. `THINK`：模型拟定迭代契约并调用 `commit_contract`。
+2. `ACT`：契约会被限制到模式上限和工具范围内，只暴露契约允许的工具。
+   通过元工具结束当前迭代：
+   - `complete_iteration`：记录已验证的事实并回到 `THINK`。
+   - `discard_iteration`：从当前上下文中丢弃嘈杂步骤，同时保留已确认的事实
+     和已排除的方向。
+   - `report_risk`：当迭代超出预算或失败次数达到上限时上报风险。
+3. `ESCALATE`：模型报告已确认的发现、偏差和所需预算；收到新的用户消息后
+   回到 `THINK`。
 
-Plan mode forbids write tools and shell commands that mutate state. Build mode
-allows contracted writes within declared paths.
+Plan 模式禁止写工具和会改变状态的 shell 命令；Build 模式允许在声明路径内
+执行契约授权的写入。
 
-## Repository layout
+## 仓库结构
 
 ```
-index.ts       plugin entrypoint (hooks, meta-tools, /deepseek-mode command)
-accounting.ts  objective step and failure accounting
-context.ts     system instruction, status bar, compaction summary, pruning
-contract.ts    contract validation and mode clamping
-gating.ts      per-turn tool gating and shell/path validation
-meta-tools.ts  definitions for the four meta-tools
-state.ts       per-session persistent state store
-types.ts       shared types, limits, and allowlists
-tests/         node:test suite
+index.ts       插件入口（hook、元工具、/deepseek-mode 命令）
+accounting.ts  步数与失败次数的客观统计
+context.ts     系统指令、状态栏、压缩摘要与消息裁剪
+contract.ts    契约校验与模式限制
+gating.ts      每轮工具过滤与 shell/路径校验
+meta-tools.ts  四个元工具的定义
+state.ts       按会话持久化的状态存储
+types.ts       共享类型、限制与白名单
+tests/         node:test 测试套件
 ```
 
-State is persisted under `~/.local/share/opencode/deepseek-harness/`.
+状态保存在 `~/.local/share/opencode/deepseek-harness/`。
 
-## Development
+## 开发
 
 ```sh
 npm test
 ```
 
-The repo has no build step: OpenCode loads the TypeScript entrypoint directly.
+仓库没有构建步骤：OpenCode 会直接加载 TypeScript 入口文件。
 
-## License
+## 许可证
 
 MIT
