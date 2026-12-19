@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { recordToolExecution } from "../accounting.ts";
+import {
+  filterDiscardedMessages,
+  formatStatusBar,
+  injectStatusBarIntoMessages,
+} from "../context.ts";
+import { buildAndClampContract, contractViolatesMode } from "../contract.ts";
+import { filterToolMapInPlace, validateToolExecution } from "../gating.ts";
+import { createMetaTools } from "../meta-tools.ts";
+import { HarnessStateStore } from "../state.ts";
+
+function makeTempStore() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deepseek-harness-test-"));
+  return {
+    dir,
+    store: new HarnessStateStore(dir),
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+test("plan mode ceiling removes write tools and code-mode execute", () => {
+  const { contract, adjustments } = buildAndClampContract(
+    {
+      goal: "Inspect module entry points",
+      allowed_tools: ["glob", "grep", "edit", "write", "execute"],
+      allow_execute: true,
+      estimated_steps: 20,
+      exit_criteria: "Entry file identified",
+    },
+    "plan",
+    "iter-1",
+  );
+
+  assert.deepEqual(contract.allowedScope.tools, ["glob", "grep"]);
+  assert.equal(contract.allowedScope.allowExecute, false);
+  assert.equal(contract.budget.maxSteps, 8);
+  assert.ok(adjustments.length >= 3);
+});
+
+test("THINK -> ACT -> CHECK tool gating hides non-contracted tools", () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const tools = createMetaTools(store);
+    const commit = tools.find((t) => t.name === "commit_contract");
+    const complete = tools.find((t) => t.name === "complete_iteration");
+    assert.ok(commit && complete);
+
+    const sid = "sess-gating";
+    const s0 = store.get(sid, "build");
+    const thinkMap: Record<string, number> = {
+      commit_contract: 1,
+      complete_iteration: 1,
+      read: 1,
+      grep: 1,
+      shell: 1,
+      execute: 1,
+    };
+    filterToolMapInPlace(thinkMap, s0);
+    assert.deepEqual(Object.keys(thinkMap), ["commit_contract"]);
+
+    return commit
+      .execute(
+        {
+          goal: "Locate entry",
+          allowed_tools: ["grep", "glob"],
+          allowed_paths: ["src/core"],
+          estimated_steps: 2,
+          exit_criteria: "Found entry symbol",
+        },
+        { sessionID: sid },
+      )
+      .then(() => {
+        const s1 = store.get(sid, "build");
+        assert.equal(s1.phase, "ACT");
+        const actMap: Record<string, number> = {
+          commit_contract: 1,
+          complete_iteration: 1,
+          discard_iteration: 1,
+          report_risk: 1,
+          grep: 1,
+          glob: 1,
+          read: 1,
+          shell: 1,
+          execute: 1,
+        };
+        filterToolMapInPlace(actMap, s1);
+        assert.deepEqual(
+          Object.keys(actMap).sort(),
+          ["complete_iteration", "discard_iteration", "glob", "grep"],
+        );
+
+        // Path boundary check
+        assert.equal(
+          validateToolExecution("grep", { path: "src/core/a.ts" }, s1).allowed,
+          true,
+        );
+        assert.equal(
+          validateToolExecution("grep", { path: "other/dir/b.ts" }, s1).allowed,
+          false,
+        );
+      });
+  } finally {
+    cleanup();
+  }
+});
+
+test("objective accounting escalates on consecutive failures and restricts to report_risk", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const commit = createMetaTools(store).find((t) => t.name === "commit_contract");
+    const sid = "sess-esc";
+    store.get(sid, "build");
+    await commit!.execute(
+      {
+        goal: "Run build",
+        allowed_tools: ["shell"],
+        allow_bash: true,
+        estimated_steps: 6,
+        exit_criteria: "Tests pass",
+      },
+      { sessionID: sid },
+    );
+
+    const state = store.get(sid, "build");
+    recordToolExecution(state, { toolName: "shell", callId: "c1", args: {}, succeeded: false });
+    recordToolExecution(state, { toolName: "shell", callId: "c2", args: {}, succeeded: false });
+    const res = recordToolExecution(state, {
+      toolName: "shell",
+      callId: "c3",
+      args: {},
+      succeeded: false,
+    });
+    assert.equal(res.escalated, true);
+    assert.equal(state.phase, "ESCALATE");
+
+    const map: Record<string, number> = {
+      report_risk: 1,
+      commit_contract: 1,
+      shell: 1,
+      read: 1,
+    };
+    filterToolMapInPlace(map, state);
+    assert.deepEqual(Object.keys(map), ["report_risk"]);
+  } finally {
+    cleanup();
+  }
+});
+
+test("DISCARD prunes noisy tool messages while preserving knownFacts and excludedItems", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const meta = createMetaTools(store);
+    const commit = meta.find((t) => t.name === "commit_contract")!;
+    const discard = meta.find((t) => t.name === "discard_iteration")!;
+    const sid = "sess-discard";
+
+    store.get(sid, "plan");
+    await commit.execute(
+      {
+        goal: "Search wrong directory",
+        allowed_tools: ["grep"],
+        estimated_steps: 3,
+        exit_criteria: "Found symbol",
+      },
+      { sessionID: sid },
+    );
+
+    const state = store.get(sid, "plan");
+    recordToolExecution(state, {
+      toolName: "grep",
+      callId: "call-noisy-1",
+      args: { path: "legacy/" },
+      succeeded: true,
+    });
+    store.save(state);
+
+    await discard.execute(
+      {
+        reason: "legacy directory is deprecated",
+        known_facts: ["Active code lives outside legacy/"],
+        excluded_items: ["legacy/"],
+      },
+      { sessionID: sid },
+    );
+
+    const after = store.get(sid, "plan");
+    assert.equal(after.phase, "THINK");
+    assert.ok(after.knownFacts.includes("Active code lives outside legacy/"));
+    assert.ok(after.excludedItems.includes("legacy/"));
+    assert.ok(after.discardedToolCallIds.includes("call-noisy-1"));
+
+    const msgs = [
+      { role: "user", content: [{ type: "text", text: "Find symbol X" }] },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", toolCallId: "call-noisy-1", toolName: "grep" }],
+      },
+      {
+        role: "tool",
+        content: [{ type: "tool-result", toolCallId: "call-noisy-1", result: "noise" }],
+      },
+    ];
+    const pruned = filterDiscardedMessages(msgs, after.discardedToolCallIds);
+    assert.equal(pruned.length, 1);
+
+    const withBar = injectStatusBarIntoMessages(pruned, after);
+    const bar = formatStatusBar(after);
+    assert.ok(bar.includes("Mode: plan | State: THINK"));
+    assert.equal(withBar[0].content.at(-1).text, bar);
+  } finally {
+    cleanup();
+  }
+});
+
+test("build -> plan mode switch detects write contract violation", () => {
+  const { contract } = buildAndClampContract(
+    {
+      goal: "Edit file",
+      allowed_tools: ["read", "edit"],
+      estimated_steps: 2,
+      exit_criteria: "File edited",
+    },
+    "build",
+    "iter-9",
+  );
+  assert.equal(contractViolatesMode(contract, "build"), false);
+  assert.equal(contractViolatesMode(contract, "plan"), true);
+});

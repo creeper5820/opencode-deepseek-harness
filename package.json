@@ -1,0 +1,42 @@
+{
+  "name": "opencode-deepseek-harness",
+  "version": "0.1.0",
+  "description": "OpenCode plugin that adds a contract-driven THINK / ACT / ESCALATE workflow with tool gating and objective per-iteration accounting for DeepSeek models",
+  "type": "module",
+  "license": "MIT",
+  "author": "creeper5820",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/creeper5820/opencode-deepseek-harness.git"
+  },
+  "homepage": "https://github.com/creeper5820/opencode-deepseek-harness#readme",
+  "bugs": {
+    "url": "https://github.com/creeper5820/opencode-deepseek-harness/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "plugin",
+    "deepseek",
+    "harness",
+    "agent-workflow"
+  ],
+  "scripts": {
+    "test": "node --test tests/harness.test.ts"
+  },
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "accounting.ts",
+    "context.ts",
+    "contract.ts",
+    "gating.ts",
+    "meta-tools.ts",
+    "state.ts",
+    "types.ts",
+    "README.md",
+    "LICENSE"
+  ]
+}
