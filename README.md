@@ -72,7 +72,7 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 Plan 模式禁止写工具和会改变状态的 shell 命令；Build 模式允许在声明路径内
 执行契约授权的写入。
 
-## 实测效果总结（同用 `deepseek-v4-flash`）
+## 实测效果总结（同用 DeepSeek V4 Flash 1214 版本 / `deepseek-v4-flash`）
 
 关键工程设计：
 
