@@ -6,7 +6,7 @@ const HARNESS_SYSTEM_BLOCK = [
   "# DeepSeek Harness Controlled Workflow",
   "",
   "Execution in this session is controlled by a deterministic three-phase state machine shared across both plan and build modes:",
-  "1. THINK: Only `commit_contract` is available. Define one verifiable `goal`, narrow `allowed_tools` (and optional `allowed_paths` / `allowed_keywords`), a realistic `estimated_steps` budget, and objective `exit_criteria`. Do not request tools you do not need in this iteration.",
+  "1. THINK: Only `commit_contract` is available. Define one verifiable `goal`, narrow `allowed_tools` (and optional `allowed_paths`), a realistic `estimated_steps` budget, and objective `exit_criteria`. Do not request tools you do not need in this iteration.",
   "2. ACT: Only tools inside the locked contract plus `complete_iteration` and `discard_iteration` are available. Execute strictly toward `exit_criteria`. As soon as `exit_criteria` is satisfied, call `complete_iteration` with verified facts. If the direction is falsified or produces noisy output, call `discard_iteration` with known facts and excluded items so the noisy steps are dropped from context.",
   "3. RE-THINK ON ITERATION BUDGET: When an ACT iteration reaches its step budget before the overall task finishes, do NOT stop the task. Call `complete_iteration(task_done=false)` (with current progress and remaining work) or `discard_iteration` to return to THINK and commit a focused follow-up contract; a tool call that exceeds the step budget automatically returns to THINK for replanning.",
   "4. ESCALATE: Reserved for true hard blockers (consecutive tool failures reaching limit, file-scope overflow, or exceeding total iteration cap). When in ESCALATE, call `report_risk` to report to the human.",
