@@ -1,3 +1,4 @@
+import { appendUnique, createEmptyUsage } from "./state.ts";
 import { ALL_META_TOOLS, type HarnessState } from "./types.ts";
 
 export interface ExecutionRecordInput {
@@ -91,10 +92,16 @@ export function recordToolExecution(
   }
 
   if (state.usage.stepsUsed > budget.maxSteps) {
-    return escalate(
-      state,
-      `steps used exceeded budget (${state.usage.stepsUsed}/${budget.maxSteps})`,
-    );
+    // Step budget overrun is not a hard blocker: automatically return to THINK for replanning.
+    const note = `Step budget exhausted (${state.usage.stepsUsed}/${budget.maxSteps}); auto-returned to THINK for replanning.`;
+    state.knownFacts = appendUnique(state.knownFacts, [note]);
+    state.phase = "THINK";
+    state.currentContract = null;
+    state.usage = createEmptyUsage();
+    state.activeToolCallIds = [];
+    state.escalationReported = false;
+    state.escalationReason = null;
+    return { escalated: false, reason: null };
   }
 
   return { escalated: false, reason: null };

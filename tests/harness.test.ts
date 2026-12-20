@@ -43,7 +43,7 @@ test("plan mode ceiling removes write tools and code-mode execute", () => {
   assert.ok(adjustments.length >= 3);
 });
 
-test("THINK -> ACT -> CHECK tool gating hides non-contracted tools", () => {
+test("tool table stays fixed per baseMode and validation enforces contract scope", async () => {
   const { store, cleanup } = makeTempStore();
   try {
     const tools = createMetaTools(store);
@@ -62,55 +62,60 @@ test("THINK -> ACT -> CHECK tool gating hides non-contracted tools", () => {
       execute: 1,
     };
     filterToolMapInPlace(thinkMap, s0);
-    assert.deepEqual(Object.keys(thinkMap), ["commit_contract"]);
+    assert.deepEqual(
+      Object.keys(thinkMap).sort(),
+      ["commit_contract", "complete_iteration", "grep", "read", "shell"],
+    );
 
-    return commit
-      .execute(
-        {
-          goal: "Locate entry",
-          allowed_tools: ["grep", "glob"],
-          allowed_paths: ["src/core"],
-          estimated_steps: 2,
-          exit_criteria: "Found entry symbol",
-        },
-        { sessionID: sid },
-      )
-      .then(() => {
-        const s1 = store.get(sid, "build");
-        assert.equal(s1.phase, "ACT");
-        const actMap: Record<string, number> = {
-          commit_contract: 1,
-          complete_iteration: 1,
-          discard_iteration: 1,
-          report_risk: 1,
-          grep: 1,
-          glob: 1,
-          read: 1,
-          shell: 1,
-          execute: 1,
-        };
-        filterToolMapInPlace(actMap, s1);
-        assert.deepEqual(
-          Object.keys(actMap).sort(),
-          ["complete_iteration", "discard_iteration", "glob", "grep"],
-        );
+    await commit.execute(
+      {
+        goal: "Locate entry",
+        allowed_tools: ["grep", "glob"],
+        allowed_paths: ["src/core"],
+        estimated_steps: 2,
+        exit_criteria: "Found entry symbol",
+      },
+      { sessionID: sid },
+    );
 
-        // Path boundary check
-        assert.equal(
-          validateToolExecution("grep", { path: "src/core/a.ts" }, s1).allowed,
-          true,
-        );
-        assert.equal(
-          validateToolExecution("grep", { path: "other/dir/b.ts" }, s1).allowed,
-          false,
-        );
-      });
+    const s1 = store.get(sid, "build");
+    assert.equal(s1.phase, "ACT");
+    const actMap: Record<string, number> = {
+      commit_contract: 1,
+      complete_iteration: 1,
+      discard_iteration: 1,
+      report_risk: 1,
+      grep: 1,
+      glob: 1,
+      read: 1,
+      shell: 1,
+      execute: 1,
+    };
+    filterToolMapInPlace(actMap, s1);
+    // Same baseMode keeps the same tool list across THINK -> ACT transitions.
+    assert.deepEqual(
+      Object.keys(actMap).sort(),
+      [
+        "commit_contract",
+        "complete_iteration",
+        "discard_iteration",
+        "glob",
+        "grep",
+        "read",
+        "report_risk",
+        "shell",
+      ],
+    );
+
+    assert.equal(validateToolExecution("grep", { path: "src/core/a.ts" }, s1).allowed, true);
+    assert.equal(validateToolExecution("grep", { path: "other/dir/b.ts" }, s1).allowed, false);
+    assert.equal(validateToolExecution("read", { path: "src/core/a.ts" }, s1).allowed, false);
   } finally {
     cleanup();
   }
 });
 
-test("objective accounting escalates on consecutive failures and restricts to report_risk", async () => {
+test("objective accounting escalates on consecutive failures with a fixed tool table", async () => {
   const { store, cleanup } = makeTempStore();
   try {
     const commit = createMetaTools(store).find((t) => t.name === "commit_contract");
@@ -146,7 +151,76 @@ test("objective accounting escalates on consecutive failures and restricts to re
       read: 1,
     };
     filterToolMapInPlace(map, state);
-    assert.deepEqual(Object.keys(map), ["report_risk"]);
+    assert.deepEqual(Object.keys(map).sort(), ["commit_contract", "read", "report_risk", "shell"]);
+    assert.equal(validateToolExecution("report_risk", {}, state).allowed, true);
+    assert.equal(validateToolExecution("read", {}, state).allowed, false);
+  } finally {
+    cleanup();
+  }
+});
+
+test("step budget overrun automatically returns to THINK without escalating", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const commit = createMetaTools(store).find((t) => t.name === "commit_contract");
+    const sid = "sess-replan";
+    store.get(sid, "build");
+    await commit!.execute(
+      {
+        goal: "Inspect files",
+        allowed_tools: ["read"],
+        estimated_steps: 1,
+        exit_criteria: "File inspected",
+      },
+      { sessionID: sid },
+    );
+
+    const state = store.get(sid, "build");
+    recordToolExecution(state, { toolName: "read", callId: "r1", args: {}, succeeded: true });
+    assert.equal(state.phase, "ACT");
+    const res = recordToolExecution(state, {
+      toolName: "read",
+      callId: "r2",
+      args: {},
+      succeeded: true,
+    });
+    assert.equal(res.escalated, false);
+    assert.equal(state.phase, "THINK");
+    assert.equal(state.currentContract, null);
+    assert.equal(state.usage.stepsUsed, 0);
+    assert.equal(state.escalationReported, false);
+    assert.ok(state.knownFacts.some((fact) => fact.includes("Step budget exhausted")));
+  } finally {
+    cleanup();
+  }
+});
+
+test("file scope overflow still escalates", async () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const commit = createMetaTools(store).find((t) => t.name === "commit_contract");
+    const sid = "sess-files";
+    store.get(sid, "build");
+    await commit!.execute(
+      {
+        goal: "Edit files",
+        allowed_tools: ["write", "edit"],
+        estimated_steps: 6,
+        max_files: 1,
+        exit_criteria: "Done",
+      },
+      { sessionID: sid },
+    );
+    const state = store.get(sid, "build");
+    recordToolExecution(state, { toolName: "write", callId: "w1", args: { path: "a.ts" }, succeeded: true });
+    const res = recordToolExecution(state, {
+      toolName: "write",
+      callId: "w2",
+      args: { path: "b.ts" },
+      succeeded: true,
+    });
+    assert.equal(res.escalated, true);
+    assert.equal(state.phase, "ESCALATE");
   } finally {
     cleanup();
   }
@@ -209,10 +283,11 @@ test("DISCARD prunes noisy tool messages while preserving knownFacts and exclude
     const pruned = filterDiscardedMessages(msgs, after.discardedToolCallIds);
     assert.equal(pruned.length, 1);
 
+    // Status bars are appended to tool results by the tool hook; message history stays append-only.
     const withBar = injectStatusBarIntoMessages(pruned, after);
     const bar = formatStatusBar(after);
     assert.ok(bar.includes("Mode: plan | State: THINK"));
-    assert.equal(withBar[0].content.at(-1).text, bar);
+    assert.equal(withBar, pruned);
   } finally {
     cleanup();
   }

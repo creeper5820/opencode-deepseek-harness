@@ -13,7 +13,6 @@ import { createEmptyUsage, HarnessStateStore } from "./state.ts";
 import {
   ALL_META_TOOLS,
   type BaseMode,
-  type GatingStrategy,
   type HarnessToggle,
 } from "./types.ts";
 
@@ -24,10 +23,6 @@ function parseEnvToggle(): HarnessToggle {
   return "auto";
 }
 
-function parseGatingStrategy(): GatingStrategy {
-  const raw = (process.env.OPENCODE_DEEPSEEK_GATING ?? "cache").trim().toLowerCase();
-  return raw === "strict" ? "strict" : "cache";
-}
 
 function resolveBaseMode(agent: unknown): BaseMode | null {
   const name =
@@ -69,7 +64,6 @@ export default {
   async setup(context: any) {
     const store = new HarnessStateStore();
     let toggle: HarnessToggle = parseEnvToggle();
-    const gatingStrategy: GatingStrategy = parseGatingStrategy();
     const sessionActive = new Map<string, boolean>();
     const metaTools = createMetaTools(store);
 
@@ -184,9 +178,9 @@ export default {
         state.lastUserMessageCount = userCount;
         store.save(state);
 
-        // Tool gating on ctx.tools (cache strategy keeps tools stable per baseMode to preserve KV cache)
+        // Keep the tool table fixed per baseMode so the prompt/tool prefix stays cache-friendly.
         if (ctx?.tools && typeof ctx.tools === "object") {
-          filterToolMapInPlace(ctx.tools, state, gatingStrategy);
+          filterToolMapInPlace(ctx.tools, state);
         }
 
         // Inject static workflow instruction into system prompt (preserve KV cache prefix)

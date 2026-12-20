@@ -4,7 +4,6 @@ export type HarnessPhase = "THINK" | "ACT" | "ESCALATE";
 
 export type HarnessToggle = "auto" | "on" | "off";
 
-export type GatingStrategy = "cache" | "strict";
 
 export interface AllowedScope {
   tools: string[];

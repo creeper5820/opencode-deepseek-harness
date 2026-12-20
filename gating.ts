@@ -9,7 +9,6 @@ import {
   SHELL_TOOLS,
   WRITE_TOOLS,
   type BaseMode,
-  type GatingStrategy,
   type HarnessState,
 } from "./types.ts";
 import { extractTouchedPath } from "./accounting.ts";
@@ -38,14 +37,6 @@ export function isToolVisibleInState(
   const contract = state.currentContract;
   if (!contract) {
     return id === META_TOOL_NAMES.COMMIT_CONTRACT;
-  }
-
-  const budgetExhausted = state.usage.stepsUsed >= contract.budget.maxSteps;
-  if (budgetExhausted) {
-    return (
-      id === META_TOOL_NAMES.COMPLETE_ITERATION ||
-      id === META_TOOL_NAMES.DISCARD_ITERATION
-    );
   }
 
   if (
@@ -91,16 +82,11 @@ export function isToolVisibleInBaseMode(
 export function filterToolMapInPlace(
   tools: Record<string, unknown>,
   state: HarnessState,
-  strategy: GatingStrategy = "cache",
 ): { kept: string[]; removed: string[] } {
   const kept: string[] = [];
   const removed: string[] = [];
   for (const key of Object.keys(tools)) {
-    const visible =
-      strategy === "strict"
-        ? isToolVisibleInState(key, state)
-        : isToolVisibleInBaseMode(key, state.baseMode);
-    if (visible) {
+    if (isToolVisibleInBaseMode(key, state.baseMode)) {
       kept.push(key);
     } else {
       delete tools[key];

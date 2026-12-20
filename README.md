@@ -2,12 +2,11 @@
 
 一个面向 DeepSeek 模型的 OpenCode 插件，为每次任务套用由契约驱动的
 `THINK` → `ACT` → `ESCALATE` 工作流。每轮迭代都锁定声明好的目标、工具范围、
-步数预算和退出条件：契约之外的模型工具会被隐藏，每次工具调用后都会客观记录用量。
+步数预算和退出条件：契约之外的调用会被拒绝，每次工具调用后都会客观记录用量。
 
 - 原生注册四个元工具：`commit_contract`、`complete_iteration`、
   `discard_iteration` 和 `report_risk`。
-- 按契约在每轮对话中过滤可用工具，支持对 KV 缓存更友好的 `cache` 模式和
-  更严格的 `strict` 模式。
+- 工具表按会话基础模式（plan/build）固定，迭代中途不增删工具，保持提示前缀稳定。
 - 在 Plan 模式下强制执行 shell 命令和文件路径的只读边界。
 - 将精简状态栏追加到已完成的工具结果末尾，保持消息历史严格只追加。
 - 只有在调用 `discard_iteration` 时才裁剪被丢弃迭代的消息。
@@ -49,7 +48,6 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 | 环境变量 | 取值 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `OPENCODE_DEEPSEEK_HARNESS` | `auto` \| `on` \| `off` | `auto` | 何时启用 harness。`auto` 仅对 DeepSeek 模型启用。 |
-| `OPENCODE_DEEPSEEK_GATING` | `cache` \| `strict` | `cache` | 迭代期间的工具可见性策略。 |
 
 运行时开关与状态命令：
 
@@ -60,12 +58,12 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 ## 工作流
 
 1. `THINK`：模型拟定迭代契约并调用 `commit_contract`。
-2. `ACT`：契约会被限制到模式上限和工具范围内，只暴露契约允许的工具。
-   通过元工具结束当前迭代：
+2. `ACT`：契约会被限制到模式上限和工具范围内，契约之外的调用会被拒绝。
+   步数超限时自动回到 `THINK` 重新规划；通过元工具结束当前迭代：
    - `complete_iteration`：记录已验证的事实并回到 `THINK`。
    - `discard_iteration`：从当前上下文中丢弃嘈杂步骤，同时保留已确认的事实
      和已排除的方向。
-   - `report_risk`：当迭代超出预算或失败次数达到上限时上报风险。
+   - `report_risk`：当连续失败超限、文件数超限或单轮重规划超限时上报风险。
 3. `ESCALATE`：模型报告已确认的发现、偏差和所需预算；收到新的用户消息后
    回到 `THINK`。
 
