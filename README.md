@@ -7,7 +7,7 @@
 - 原生注册四个元工具：`commit_contract`、`complete_iteration`、
   `discard_iteration` 和 `report_risk`。
 - 工具表按会话基础模式（plan/build）固定，迭代中途不增删工具，保持提示前缀稳定。
-- 在 Plan 模式下强制执行 shell 命令和文件路径的只读边界。
+- Plan 模式禁止写工具和 code-mode `execute`；shell 调用和文件路径按契约约束执行。
 - 将精简状态栏追加到已完成的工具结果末尾，保持消息历史严格只追加。
 - 只有在调用 `discard_iteration` 时才裁剪被丢弃迭代的消息。
 - 在上下文压缩后保留 harness 状态。
@@ -49,6 +49,24 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 | --- | --- | --- | --- |
 | `OPENCODE_DEEPSEEK_HARNESS` | `auto` \| `on` \| `off` | `auto` | 何时启用 harness。`auto` 仅对 DeepSeek 模型启用。 |
 
+### 插件配置
+
+在 `opencode.jsonc` 的插件对象中可通过 `options.language` 设置契约与回复语言。
+该值为自由文本提示词，不限定取值；不设置时跟随用户最新消息的语言：
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "github:creeper5820/opencode-deepseek-harness",
+      "options": {
+        "language": "简体中文"
+      }
+    }
+  ]
+}
+```
+
 运行时开关与状态命令：
 
 ```
@@ -67,8 +85,8 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 3. `ESCALATE`：模型报告已确认的发现、偏差和所需预算；收到新的用户消息后
    回到 `THINK`。
 
-Plan 模式禁止写工具和会改变状态的 shell 命令；Build 模式允许在声明路径内
-执行契约授权的写入。
+Plan 模式禁止写工具；shell 调用按契约允许范围和路径校验放行。Build 模式允许在
+声明路径内执行契约授权的写入。
 
 ## 对照测试记录
 

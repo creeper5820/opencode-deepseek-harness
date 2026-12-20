@@ -4,8 +4,6 @@ import {
   CODE_MODE_TOOLS,
   META_TOOL_NAMES,
   PLAN_ALLOWED_TOOLS,
-  PLAN_FORBIDDEN_SHELL_TOKENS,
-  PLAN_READONLY_SHELL_ALLOWLIST,
   SHELL_TOOLS,
   WRITE_TOOLS,
   type BaseMode,
@@ -116,17 +114,6 @@ export function isPathWithinAllowed(
   return false;
 }
 
-export function isReadOnlyShellCommand(command: string): boolean {
-  const trimmed = command.trim();
-  if (!trimmed) return false;
-  for (const token of PLAN_FORBIDDEN_SHELL_TOKENS) {
-    if (trimmed.includes(token)) return false;
-  }
-  return PLAN_READONLY_SHELL_ALLOWLIST.some(
-    (prefix) => trimmed === prefix || trimmed.startsWith(`${prefix} `),
-  );
-}
-
 export function validateToolExecution(
   toolId: string,
   args: Record<string, unknown> | undefined,
@@ -148,21 +135,6 @@ export function validateToolExecution(
   const contract = state.currentContract;
   if (!contract) {
     return { allowed: false, reason: "No active iteration contract." };
-  }
-
-  if (SHELL_TOOLS.has(id)) {
-    const cmd =
-      typeof args?.command === "string"
-        ? args.command
-        : typeof args?.cmd === "string"
-          ? args.cmd
-          : "";
-    if (state.baseMode === "plan" && !isReadOnlyShellCommand(cmd)) {
-      return {
-        allowed: false,
-        reason: `Plan mode only permits read-only shell commands. Rejected: "${cmd.slice(0, 80)}"`,
-      };
-    }
   }
 
   const touchedPath = extractTouchedPath(id, args);

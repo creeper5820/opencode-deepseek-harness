@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { recordToolExecution } from "../accounting.ts";
 import {
+  buildSystemInstruction,
   filterDiscardedMessages,
   formatStatusBar,
   injectStatusBarIntoMessages,
@@ -306,4 +307,47 @@ test("build -> plan mode switch detects write contract violation", () => {
   );
   assert.equal(contractViolatesMode(contract, "build"), false);
   assert.equal(contractViolatesMode(contract, "plan"), true);
+});
+
+test("system instruction follows user language by default and accepts free-form language prompt", () => {
+  const auto = buildSystemInstruction();
+  assert.match(auto, /same language as the user's latest message/i);
+
+  const custom = buildSystemInstruction("日本語 (Japanese)");
+  assert.ok(
+    custom.includes(
+      "Write contract fields, summaries, and user-facing responses in: 日本語 (Japanese).",
+    ),
+  );
+});
+
+test("plan mode allows contracted shell calls and still rejects write tools", () => {
+  const { store, cleanup } = makeTempStore();
+  try {
+    const { contract } = buildAndClampContract(
+      {
+        goal: "Inspect workspace",
+        allowed_tools: ["shell", "write", "edit"],
+        allow_bash: true,
+        estimated_steps: 2,
+        exit_criteria: "Files listed",
+      },
+      "plan",
+      "iter-plan-shell",
+    );
+    const state = store.get("sess-plan-shell", "plan");
+    state.currentContract = contract;
+    state.phase = "ACT";
+
+    assert.equal(
+      validateToolExecution("shell", { command: "find . -maxdepth 1 | head" }, state).allowed,
+      true,
+    );
+    assert.equal(
+      validateToolExecution("write", { path: "a.ts" }, state).allowed,
+      false,
+    );
+  } finally {
+    cleanup();
+  }
 });

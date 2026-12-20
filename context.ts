@@ -74,8 +74,12 @@ export function formatExternalMemorySummary(state: HarnessState): string {
   return lines.join("\n");
 }
 
-export function buildSystemInstruction(): string {
-  return HARNESS_SYSTEM_BLOCK;
+export function buildSystemInstruction(language?: string): string {
+  const custom = typeof language === "string" ? language.replace(/\s+/g, " ").trim() : "";
+  const languageRule = custom
+    ? `- Language: Write contract fields, summaries, and user-facing responses in: ${custom}.`
+    : "- Language: Use the same language as the user's latest message for contract fields, summaries, and user-facing responses.";
+  return `${HARNESS_SYSTEM_BLOCK}\n${languageRule}`;
 }
 
 export function buildTrailingStatusSuffix(state: HarnessState): string {

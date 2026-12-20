@@ -63,6 +63,8 @@ export default {
   id: "deepseek-harness",
   async setup(context: any) {
     const store = new HarnessStateStore();
+    const options = (context?.options ?? {}) as { language?: unknown };
+    const language = typeof options.language === "string" ? options.language : undefined;
     let toggle: HarnessToggle = parseEnvToggle();
     const sessionActive = new Map<string, boolean>();
     const metaTools = createMetaTools(store);
@@ -185,7 +187,7 @@ export default {
 
         // Inject static workflow instruction into system prompt (preserve KV cache prefix)
         if (Array.isArray(ctx?.system)) {
-          pushSystemBlock(ctx.system, buildSystemInstruction());
+          pushSystemBlock(ctx.system, buildSystemInstruction(language));
         }
 
         // Prune discarded iteration messages only when DISCARD occurred; keep normal history strictly append-only
