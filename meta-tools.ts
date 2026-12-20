@@ -1,5 +1,5 @@
 import { buildAndClampContract, type RawContractInput } from "./contract.ts";
-import { appendUnique, createEmptyUsage, type HarnessStateStore } from "./state.ts";
+import { appendUnique, createEmptyUsage, returnToThink, type HarnessStateStore } from "./state.ts";
 import { GLOBAL_BUDGET_LIMITS, META_TOOL_NAMES } from "./types.ts";
 
 export interface MetaToolRegistration {
@@ -11,6 +11,10 @@ export interface MetaToolRegistration {
     args: any,
     ctx: { sessionID?: string },
   ) => Promise<{ output: Record<string, unknown>; content: string }>;
+}
+
+function stringArraySchema(description: string) {
+  return { type: "array", items: { type: "string" }, description };
 }
 
 export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[] {
@@ -26,29 +30,17 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
             type: "string",
             description: "Single concrete, verifiable goal for this iteration.",
           },
-          allowed_tools: {
-            type: "array",
-            items: { type: "string" },
-            description:
-              "Minimal list of tool names needed in this iteration (e.g. ['websearch'], ['glob','grep'], ['read','edit'], ['write','shell']).",
-          },
+          allowed_tools: stringArraySchema(
+            "Minimal list of tool names needed in this iteration (e.g. ['websearch'], ['glob','grep'], ['read','edit'], ['write','shell']).",
+          ),
           allowed_paths: {
             type: "array",
             items: { type: "string" },
             description: "Optional path prefixes restricting file access in this iteration.",
           },
-          allowed_keywords: {
-            type: "array",
-            items: { type: "string" },
-            description: "Optional search keywords or focus areas.",
-          },
           allow_bash: {
             type: "boolean",
             description: "Set true only if shell execution is required in this iteration.",
-          },
-          allow_execute: {
-            type: "boolean",
-            description: "Set true only if code-mode execute is required (build mode only).",
           },
           estimated_steps: {
             type: "integer",
@@ -142,16 +134,8 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
             type: "string",
             description: "Concise summary of what this iteration achieved.",
           },
-          known_facts: {
-            type: "array",
-            items: { type: "string" },
-            description: "Verified facts discovered in this iteration.",
-          },
-          excluded_items: {
-            type: "array",
-            items: { type: "string" },
-            description: "Optional ruled-out paths or hypotheses.",
-          },
+          known_facts: stringArraySchema("Verified facts discovered in this iteration."),
+          excluded_items: stringArraySchema("Optional ruled-out paths or hypotheses."),
           task_done: {
             type: "boolean",
             description: "Set true if the overall user request is completely satisfied.",
@@ -182,10 +166,7 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
           state.excludedItems = appendUnique(state.excludedItems, args.excluded_items);
         }
 
-        state.phase = "THINK";
-        state.currentContract = null;
-        state.usage = createEmptyUsage();
-        state.activeToolCallIds = [];
+        returnToThink(state);
         store.save(state);
 
         const taskDone = Boolean(args?.task_done);
@@ -208,22 +189,11 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
       input: {
         type: "object",
         properties: {
-          reason: {
-            type: "string",
-            description: "Why the current iteration direction is discarded.",
-          },
-          known_facts: {
-            type: "array",
-            items: { type: "string" },
-            description: "Confirmed facts to keep.",
-          },
-          excluded_items: {
-            type: "array",
-            items: { type: "string" },
-            description: "Ruled-out files, directions, or hypotheses to avoid repeating.",
-          },
+          known_facts: stringArraySchema("Confirmed facts to keep."),
+          excluded_items: stringArraySchema(
+            "Ruled-out files, directions, or hypotheses to avoid repeating.",
+          ),
         },
-        required: ["reason"],
       },
       output: {
         type: "object",
@@ -236,8 +206,6 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
         const sessionId = ctx?.sessionID || "default";
         const state = store.get(sessionId);
         const iterId = state.currentContract?.iterationId ?? `iter-${state.iterationSeq}`;
-        const goal = state.currentContract?.goal ?? "unknown";
-        const reason = String(args?.reason ?? "direction falsified").trim();
         const facts = Array.isArray(args?.known_facts) ? args.known_facts : [];
         const excluded = Array.isArray(args?.excluded_items) ? args.excluded_items : [];
 
@@ -247,26 +215,9 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
           state.activeToolCallIds,
           200,
         );
-        state.discardedIterationIds = appendUnique(
-          state.discardedIterationIds,
-          [iterId],
-          50,
-        );
         state.knownFacts = appendUnique(state.knownFacts, facts);
         state.excludedItems = appendUnique(state.excludedItems, excluded);
-        state.discardHistory.push({
-          iterationId: iterId,
-          goal,
-          reason,
-          knownFacts: facts,
-          excludedItems: excluded,
-          discardedAt: new Date().toISOString(),
-        });
-
-        state.phase = "THINK";
-        state.currentContract = null;
-        state.usage = createEmptyUsage();
-        state.activeToolCallIds = [];
+        returnToThink(state);
         store.save(state);
 
         return {
@@ -285,11 +236,7 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
       input: {
         type: "object",
         properties: {
-          findings: {
-            type: "array",
-            items: { type: "string" },
-            description: "Confirmed findings collected so far.",
-          },
+          findings: stringArraySchema("Confirmed findings collected so far."),
           deviation: {
             type: "string",
             description: "Why the iteration did not complete within budget.",
@@ -315,20 +262,12 @@ export function createMetaTools(store: HarnessStateStore): MetaToolRegistration[
         const state = store.get(sessionId);
         const iterId = state.currentContract?.iterationId ?? `iter-${state.iterationSeq}`;
         const findings = Array.isArray(args?.findings) ? args.findings : [];
-        const deviation = String(args?.deviation ?? "").trim();
         const requestedSteps = Math.max(
           1,
           Math.min(8, Math.round(Number(args?.requested_steps) || 4)),
         );
 
         state.knownFacts = appendUnique(state.knownFacts, findings);
-        state.lastEscalation = {
-          iterationId: iterId,
-          findings,
-          deviation,
-          requestedSteps,
-          reportedAt: new Date().toISOString(),
-        };
         state.escalationReported = true;
         store.save(state);
 

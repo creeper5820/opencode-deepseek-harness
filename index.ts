@@ -9,7 +9,7 @@ import {
 import { contractViolatesMode } from "./contract.ts";
 import { filterToolMapInPlace, validateToolExecution } from "./gating.ts";
 import { createMetaTools } from "./meta-tools.ts";
-import { createEmptyUsage, HarnessStateStore } from "./state.ts";
+import { HarnessStateStore, returnToThink } from "./state.ts";
 import {
   ALL_META_TOOLS,
   type BaseMode,
@@ -151,10 +151,7 @@ export default {
             state.currentContract &&
             contractViolatesMode(state.currentContract, baseMode)
           ) {
-            state.phase = "THINK";
-            state.currentContract = null;
-            state.usage = createEmptyUsage();
-            state.activeToolCallIds = [];
+            returnToThink(state);
           }
         }
 
@@ -169,12 +166,7 @@ export default {
           state.escalationReported &&
           userCount > state.lastUserMessageCount
         ) {
-          state.phase = "THINK";
-          state.currentContract = null;
-          state.usage = createEmptyUsage();
-          state.activeToolCallIds = [];
-          state.escalationReported = false;
-          state.escalationReason = null;
+          returnToThink(state);
         }
 
         state.lastUserMessageCount = userCount;
@@ -207,7 +199,7 @@ export default {
       });
     }
 
-    // 4. Hard parameter validation before tool execution (shell / execute / path boundaries)
+    // 4. Hard parameter validation before tool execution (contract scope / path boundaries)
     if (context?.tool?.hook) {
       await context.tool.hook("execute.before", async (ctx: any) => {
         const sessionId = String(ctx?.sessionID ?? "default");

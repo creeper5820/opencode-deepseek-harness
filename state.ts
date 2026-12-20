@@ -16,7 +16,6 @@ export function createEmptyUsage(): BudgetUsage {
     stepsUsed: 0,
     touchedFiles: [],
     consecutiveFailures: 0,
-    totalFailures: 0,
   };
 }
 
@@ -33,11 +32,8 @@ export function createInitialState(
     usage: createEmptyUsage(),
     activeToolCallIds: [],
     discardedToolCallIds: [],
-    discardedIterationIds: [],
     knownFacts: [],
     excludedItems: [],
-    discardHistory: [],
-    lastEscalation: null,
     escalationReported: false,
     escalationReason: null,
     turnIterationCount: 0,
@@ -97,13 +93,6 @@ export class HarnessStateStore {
     fs.renameSync(tmp, fp);
   }
 
-  delete(sessionId: string): void {
-    this.cache.delete(sessionId);
-    const fp = this.filePath(sessionId);
-    if (fs.existsSync(fp)) {
-      fs.rmSync(fp, { force: true });
-    }
-  }
 }
 
 export function appendUnique(target: string[], items: string[], limit = 40): string[] {
@@ -118,4 +107,14 @@ export function appendUnique(target: string[], items: string[], limit = 40): str
     return target.slice(target.length - limit);
   }
   return target;
+}
+
+export function returnToThink(state: HarnessState, note?: string): void {
+  if (note) state.knownFacts = appendUnique(state.knownFacts, [note]);
+  state.phase = "THINK";
+  state.currentContract = null;
+  state.usage = createEmptyUsage();
+  state.activeToolCallIds = [];
+  state.escalationReported = false;
+  state.escalationReason = null;
 }

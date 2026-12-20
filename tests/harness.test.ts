@@ -9,7 +9,6 @@ import {
   buildSystemInstruction,
   filterDiscardedMessages,
   formatStatusBar,
-  injectStatusBarIntoMessages,
 } from "../context.ts";
 import { buildAndClampContract, contractViolatesMode } from "../contract.ts";
 import { filterToolMapInPlace, validateToolExecution } from "../gating.ts";
@@ -25,12 +24,11 @@ function makeTempStore() {
   };
 }
 
-test("plan mode ceiling removes write tools and code-mode execute", () => {
+test("plan mode ceiling removes write tools", () => {
   const { contract, adjustments } = buildAndClampContract(
     {
       goal: "Inspect module entry points",
       allowed_tools: ["glob", "grep", "edit", "write", "execute"],
-      allow_execute: true,
       estimated_steps: 20,
       exit_criteria: "Entry file identified",
     },
@@ -39,7 +37,6 @@ test("plan mode ceiling removes write tools and code-mode execute", () => {
   );
 
   assert.deepEqual(contract.allowedScope.tools, ["glob", "grep"]);
-  assert.equal(contract.allowedScope.allowExecute, false);
   assert.equal(contract.budget.maxSteps, 8);
   assert.ok(adjustments.length >= 3);
 });
@@ -136,13 +133,12 @@ test("objective accounting escalates on consecutive failures with a fixed tool t
     const state = store.get(sid, "build");
     recordToolExecution(state, { toolName: "shell", callId: "c1", args: {}, succeeded: false });
     recordToolExecution(state, { toolName: "shell", callId: "c2", args: {}, succeeded: false });
-    const res = recordToolExecution(state, {
+    recordToolExecution(state, {
       toolName: "shell",
       callId: "c3",
       args: {},
       succeeded: false,
     });
-    assert.equal(res.escalated, true);
     assert.equal(state.phase, "ESCALATE");
 
     const map: Record<string, number> = {
@@ -179,13 +175,12 @@ test("step budget overrun automatically returns to THINK without escalating", as
     const state = store.get(sid, "build");
     recordToolExecution(state, { toolName: "read", callId: "r1", args: {}, succeeded: true });
     assert.equal(state.phase, "ACT");
-    const res = recordToolExecution(state, {
+    recordToolExecution(state, {
       toolName: "read",
       callId: "r2",
       args: {},
       succeeded: true,
     });
-    assert.equal(res.escalated, false);
     assert.equal(state.phase, "THINK");
     assert.equal(state.currentContract, null);
     assert.equal(state.usage.stepsUsed, 0);
@@ -214,13 +209,12 @@ test("file scope overflow still escalates", async () => {
     );
     const state = store.get(sid, "build");
     recordToolExecution(state, { toolName: "write", callId: "w1", args: { path: "a.ts" }, succeeded: true });
-    const res = recordToolExecution(state, {
+    recordToolExecution(state, {
       toolName: "write",
       callId: "w2",
       args: { path: "b.ts" },
       succeeded: true,
     });
-    assert.equal(res.escalated, true);
     assert.equal(state.phase, "ESCALATE");
   } finally {
     cleanup();
@@ -257,7 +251,6 @@ test("DISCARD prunes noisy tool messages while preserving knownFacts and exclude
 
     await discard.execute(
       {
-        reason: "legacy directory is deprecated",
         known_facts: ["Active code lives outside legacy/"],
         excluded_items: ["legacy/"],
       },
@@ -284,11 +277,8 @@ test("DISCARD prunes noisy tool messages while preserving knownFacts and exclude
     const pruned = filterDiscardedMessages(msgs, after.discardedToolCallIds);
     assert.equal(pruned.length, 1);
 
-    // Status bars are appended to tool results by the tool hook; message history stays append-only.
-    const withBar = injectStatusBarIntoMessages(pruned, after);
     const bar = formatStatusBar(after);
     assert.ok(bar.includes("Mode: plan | State: THINK"));
-    assert.equal(withBar, pruned);
   } finally {
     cleanup();
   }
@@ -312,6 +302,11 @@ test("build -> plan mode switch detects write contract violation", () => {
 test("system instruction follows user language by default and accepts free-form language prompt", () => {
   const auto = buildSystemInstruction();
   assert.match(auto, /same language as the user's latest message/i);
+  assert.ok(
+    auto.includes(
+      "Always use opencode's native read/write tools so that relevant context is loaded automatically and readable change records are shown to the user.",
+    ),
+  );
 
   const custom = buildSystemInstruction("日本語 (Japanese)");
   assert.ok(

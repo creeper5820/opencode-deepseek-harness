@@ -1,7 +1,6 @@
 import path from "node:path";
 import {
   ALL_META_TOOLS,
-  CODE_MODE_TOOLS,
   META_TOOL_NAMES,
   PLAN_ALLOWED_TOOLS,
   SHELL_TOOLS,
@@ -47,18 +46,9 @@ export function isToolVisibleInState(
     return false;
   }
 
-  if (state.baseMode === "plan") {
-    if (WRITE_TOOLS.has(id) || CODE_MODE_TOOLS.has(id)) {
-      return false;
-    }
-  }
-
-  if (SHELL_TOOLS.has(id) && !contract.allowedScope.allowBash) {
-    return false;
-  }
-  if (CODE_MODE_TOOLS.has(id) && !contract.allowedScope.allowExecute) {
-    return false;
-  }
+  if (state.baseMode === "plan" && WRITE_TOOLS.has(id)) return false;
+  if (id === "execute") return false;
+  if (SHELL_TOOLS.has(id) && !contract.allowedScope.allowBash) return false;
 
   return contract.allowedScope.tools.includes(id);
 }
@@ -69,10 +59,9 @@ export function isToolVisibleInBaseMode(
 ): boolean {
   const id = normalizeToolId(toolId);
   if (ALL_META_TOOLS.has(id)) return true;
-  if (CODE_MODE_TOOLS.has(id)) return false;
+  if (id === "execute") return false;
   if (baseMode === "plan") {
-    if (WRITE_TOOLS.has(id)) return false;
-    return PLAN_ALLOWED_TOOLS.has(id);
+    return !WRITE_TOOLS.has(id) && PLAN_ALLOWED_TOOLS.has(id);
   }
   return true;
 }

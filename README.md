@@ -7,7 +7,7 @@
 - 原生注册四个元工具：`commit_contract`、`complete_iteration`、
   `discard_iteration` 和 `report_risk`。
 - 工具表按会话基础模式（plan/build）固定，迭代中途不增删工具，保持提示前缀稳定。
-- Plan 模式禁止写工具和 code-mode `execute`；shell 调用和文件路径按契约约束执行。
+- Plan 模式禁止写工具；shell 调用和文件路径按契约约束执行。
 - 将精简状态栏追加到已完成的工具结果末尾，保持消息历史严格只追加。
 - 只有在调用 `discard_iteration` 时才裁剪被丢弃迭代的消息。
 - 在上下文压缩后保留 harness 状态。
@@ -119,7 +119,7 @@ index.ts       插件入口（hook、元工具、/deepseek-mode 命令）
 accounting.ts  步数与失败次数的客观统计
 context.ts     系统指令、状态栏、压缩摘要与消息裁剪
 contract.ts    契约校验与模式限制
-gating.ts      每轮工具过滤与 shell/路径校验
+gating.ts      模式工具表过滤与契约/路径校验
 meta-tools.ts  四个元工具的定义
 state.ts       按会话持久化的状态存储
 types.ts       共享类型、限制与白名单

@@ -1,6 +1,5 @@
 import {
   ALL_META_TOOLS,
-  CODE_MODE_TOOLS,
   GLOBAL_BUDGET_LIMITS,
   PLAN_ALLOWED_TOOLS,
   SHELL_TOOLS,
@@ -13,9 +12,7 @@ export interface RawContractInput {
   goal: string;
   allowed_tools: string[];
   allowed_paths?: string[];
-  allowed_keywords?: string[];
   allow_bash?: boolean;
-  allow_execute?: boolean;
   estimated_steps: number;
   max_files?: number;
   exit_criteria: string;
@@ -90,21 +87,15 @@ export function buildAndClampContract(
   }
 
   let allowBash = Boolean(input.allow_bash);
-  let allowExecute = Boolean(input.allow_execute);
 
   const normalizedTools: string[] = [];
   const seenTools = new Set<string>();
   for (const raw of input.allowed_tools ?? []) {
     if (typeof raw !== "string") continue;
     const t = normalizeToolName(raw);
-    if (!t || ALL_META_TOOLS.has(t) || seenTools.has(t)) continue;
+    if (!t || t === "execute" || ALL_META_TOOLS.has(t) || seenTools.has(t)) continue;
 
-    if (SHELL_TOOLS.has(t)) {
-      allowBash = true;
-    }
-    if (CODE_MODE_TOOLS.has(t)) {
-      allowExecute = true;
-    }
+    if (SHELL_TOOLS.has(t)) allowBash = true;
     seenTools.add(t);
     normalizedTools.push(t);
   }
@@ -113,13 +104,8 @@ export function buildAndClampContract(
     seenTools.add("shell");
     normalizedTools.push("shell");
   }
-  if (allowExecute && !seenTools.has("execute")) {
-    seenTools.add("execute");
-    normalizedTools.push("execute");
-  }
 
   const paths = normalizeStringList(input.allowed_paths);
-  const keywords = normalizeStringList(input.allowed_keywords);
 
   const draft: IterationContract = {
     iterationId,
@@ -127,12 +113,9 @@ export function buildAndClampContract(
     allowedScope: {
       tools: normalizedTools,
       paths,
-      keywords,
       allowBash,
-      allowExecute,
     },
     budget: {
-      estimatedSteps: clampedSteps,
       maxSteps: clampedSteps,
       maxFiles: clampedMaxFiles,
       maxConsecutiveFailures: GLOBAL_BUDGET_LIMITS.MAX_CONSECUTIVE_FAILURES,
@@ -144,26 +127,19 @@ export function buildAndClampContract(
   return applyModeCeiling(draft, baseMode, adjustments);
 }
 
-export function applyModeCeiling(
+function applyModeCeiling(
   contract: IterationContract,
   baseMode: BaseMode,
   existingAdjustments: string[] = [],
 ): ContractValidationResult {
   const adjustments = [...existingAdjustments];
   const filteredTools: string[] = [];
-
   let allowBash = contract.allowedScope.allowBash;
-  let allowExecute = contract.allowedScope.allowExecute;
 
   for (const tool of contract.allowedScope.tools) {
     if (baseMode === "plan") {
       if (WRITE_TOOLS.has(tool)) {
         adjustments.push(`plan mode removed write tool "${tool}"`);
-        continue;
-      }
-      if (CODE_MODE_TOOLS.has(tool)) {
-        allowExecute = false;
-        adjustments.push(`plan mode removed code-mode tool "${tool}"`);
         continue;
       }
       if (!PLAN_ALLOWED_TOOLS.has(tool)) {
@@ -174,18 +150,8 @@ export function applyModeCeiling(
     filteredTools.push(tool);
   }
 
-  if (baseMode === "plan" && allowExecute) {
-    allowExecute = false;
-    adjustments.push("plan mode disabled allowExecute");
-  }
-
   if (!allowBash) {
     const idx = filteredTools.indexOf("shell");
-    if (idx !== -1) filteredTools.splice(idx, 1);
-  }
-
-  if (!allowExecute) {
-    const idx = filteredTools.indexOf("execute");
     if (idx !== -1) filteredTools.splice(idx, 1);
   }
 
@@ -202,7 +168,6 @@ export function applyModeCeiling(
         ...contract.allowedScope,
         tools: filteredTools,
         allowBash,
-        allowExecute,
       },
     },
     adjustments,
@@ -213,9 +178,10 @@ export function contractViolatesMode(
   contract: IterationContract,
   baseMode: BaseMode,
 ): boolean {
-  if (baseMode !== "plan") return false;
-  if (contract.allowedScope.allowExecute) return true;
-  return contract.allowedScope.tools.some(
-    (t) => WRITE_TOOLS.has(t) || CODE_MODE_TOOLS.has(t) || !PLAN_ALLOWED_TOOLS.has(t),
+  return (
+    baseMode === "plan" &&
+    contract.allowedScope.tools.some(
+      (t) => WRITE_TOOLS.has(t) || !PLAN_ALLOWED_TOOLS.has(t),
+    )
   );
 }

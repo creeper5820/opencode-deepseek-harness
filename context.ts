@@ -12,10 +12,11 @@ const HARNESS_SYSTEM_BLOCK = [
   "4. ESCALATE: Reserved for true hard blockers (consecutive tool failures reaching limit, file-scope overflow, or exceeding total iteration cap). When in ESCALATE, call `report_risk` to report to the human.",
   "",
   "Constraints:",
-  "- Plan mode enforces a read-only capability ceiling: write tools and code-mode `execute` are removed by the harness.",
+  "- Plan mode enforces a read-only capability ceiling: write tools are removed by the harness.",
   "- Build mode permits contracted write and execution tools within the declared scope.",
   "- When all budgeted steps in an ACT iteration are consumed, close with `complete_iteration` or `discard_iteration`; a tool call beyond the step budget automatically returns to THINK for replanning.",
   "- Never fabricate tool results or assume unverified file contents. Keep responses concise, factual, and grounded in observed tool outputs.",
+  "- Always use opencode's native read/write tools so that relevant context is loaded automatically and readable change records are shown to the user.",
 ].join("\n");
 
 export function formatStatusBar(state: HarnessState): string {
@@ -29,7 +30,7 @@ export function formatStatusBar(state: HarnessState): string {
   } else if (state.phase === "ACT" && state.currentContract) {
     if (state.usage.stepsUsed >= state.currentContract.budget.maxSteps) {
       allowedText =
-        "complete_iteration or discard_iteration ONLY (step budget reached; return to THINK and replan)";
+        "complete_iteration/discard_iteration (budget reached; next tool auto-replans)";
     } else {
       const tools = [
         ...state.currentContract.allowedScope.tools,
@@ -98,19 +99,6 @@ export function buildTrailingStatusSuffix(state: HarnessState): string {
   return `\n${parts.join("\n")}`;
 }
 
-export function injectStatusBarIntoMessages(
-  messages: any[],
-  state: HarnessState,
-): any[] {
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return messages;
-  }
-  // Keep history strictly append-only: do not mutate existing messages or inject ephemeral turns.
-  // Status updates are appended persistently to tool outputs in tool.hook("execute.after").
-  void state;
-  return messages;
-}
-
 export function filterDiscardedMessages(
   messages: any[],
   discardedCallIds: string[],
@@ -161,20 +149,7 @@ export function filterDiscardedMessages(
 }
 
 export function countUserMessages(messages: any[]): number {
-  if (!Array.isArray(messages)) return 0;
-  let count = 0;
-  for (const m of messages) {
-    if (m?.role !== "user") continue;
-    if (
-      Array.isArray(m.content) &&
-      m.content.length === 1 &&
-      m.content[0]?.type === "text" &&
-      typeof m.content[0]?.text === "string" &&
-      m.content[0].text.startsWith(STATUS_BAR_PREFIX)
-    ) {
-      continue;
-    }
-    count += 1;
-  }
-  return count;
+  return Array.isArray(messages)
+    ? messages.filter((m) => m?.role === "user").length
+    : 0;
 }

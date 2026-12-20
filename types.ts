@@ -8,13 +8,10 @@ export type HarnessToggle = "auto" | "on" | "off";
 export interface AllowedScope {
   tools: string[];
   paths: string[];
-  keywords: string[];
   allowBash: boolean;
-  allowExecute: boolean;
 }
 
 export interface ContractBudget {
-  estimatedSteps: number;
   maxSteps: number;
   maxFiles: number;
   maxConsecutiveFailures: number;
@@ -33,25 +30,7 @@ export interface BudgetUsage {
   stepsUsed: number;
   touchedFiles: string[];
   consecutiveFailures: number;
-  totalFailures: number;
   lastFailureMessageId?: string;
-}
-
-export interface DiscardRecord {
-  iterationId: string;
-  goal: string;
-  reason: string;
-  knownFacts: string[];
-  excludedItems: string[];
-  discardedAt: string;
-}
-
-export interface EscalationReport {
-  iterationId: string;
-  findings: string[];
-  deviation: string;
-  requestedSteps: number;
-  reportedAt: string;
 }
 
 export interface HarnessState {
@@ -63,11 +42,8 @@ export interface HarnessState {
   usage: BudgetUsage;
   activeToolCallIds: string[];
   discardedToolCallIds: string[];
-  discardedIterationIds: string[];
   knownFacts: string[];
   excludedItems: string[];
-  discardHistory: DiscardRecord[];
-  lastEscalation: EscalationReport | null;
   escalationReported: boolean;
   escalationReason: string | null;
   turnIterationCount: number;
@@ -94,7 +70,6 @@ export const WRITE_TOOLS = new Set<string>([
 
 export const SHELL_TOOLS = new Set<string>(["shell", "bash"]);
 
-export const CODE_MODE_TOOLS = new Set<string>(["execute"]);
 
 export const PLAN_ALLOWED_TOOLS = new Set<string>([
   "read",
