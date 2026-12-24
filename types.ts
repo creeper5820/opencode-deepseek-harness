@@ -4,6 +4,22 @@ export type HarnessPhase = "THINK" | "ACT" | "ESCALATE";
 
 export type HarnessToggle = "auto" | "on" | "off";
 
+export type SubagentHarnessSwitch = "on" | "off" | null;
+
+export const HARNESS_PERMISSION_ACTION = "deepseek_harness";
+
+export interface AgentPermissionRule {
+  action?: unknown;
+  resource?: unknown;
+  effect?: unknown;
+}
+
+export interface AgentInfoLike {
+  id?: unknown;
+  name?: unknown;
+  mode?: unknown;
+  permissions?: unknown;
+}
 
 export interface AllowedScope {
   tools: string[];

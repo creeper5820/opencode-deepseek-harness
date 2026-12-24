@@ -12,8 +12,12 @@ import { createMetaTools } from "./meta-tools.ts";
 import { HarnessStateStore, returnToThink } from "./state.ts";
 import {
   ALL_META_TOOLS,
+  HARNESS_PERMISSION_ACTION,
+  type AgentInfoLike,
+  type AgentPermissionRule,
   type BaseMode,
   type HarnessToggle,
+  type SubagentHarnessSwitch,
 } from "./types.ts";
 
 function parseEnvToggle(): HarnessToggle {
@@ -23,20 +27,77 @@ function parseEnvToggle(): HarnessToggle {
   return "auto";
 }
 
+export function extractAgentId(agent: unknown): string {
+  if (typeof agent === "string") return agent.trim();
+  if (typeof (agent as any)?.id === "string") {
+    return String((agent as any).id).trim();
+  }
+  if (typeof (agent as any)?.name === "string") {
+    return String((agent as any).name).trim();
+  }
+  return "";
+}
 
-function resolveBaseMode(agent: unknown): BaseMode | null {
-  const name =
-    typeof agent === "string"
-      ? agent.trim().toLowerCase()
-      : typeof (agent as any)?.id === "string"
-        ? String((agent as any).id).trim().toLowerCase()
-        : typeof (agent as any)?.name === "string"
-          ? String((agent as any).name).trim().toLowerCase()
-          : "";
+export function resolveSubagentHarnessSwitch(agentInfo: unknown): SubagentHarnessSwitch {
+  if (!agentInfo || typeof agentInfo !== "object") return null;
+  const info = agentInfo as AgentInfoLike;
+  if (typeof info.mode !== "string" || info.mode.trim().toLowerCase() !== "subagent") {
+    return null;
+  }
+  if (!Array.isArray(info.permissions)) return null;
 
+  for (let i = info.permissions.length - 1; i >= 0; i -= 1) {
+    const rule = info.permissions[i] as AgentPermissionRule | null | undefined;
+    if (!rule || typeof rule !== "object") continue;
+    const action = typeof rule.action === "string" ? rule.action.trim().toLowerCase() : "";
+    const resource = typeof rule.resource === "string" ? rule.resource.trim() : "";
+    if (action !== HARNESS_PERMISSION_ACTION || resource !== "*") continue;
+
+    const effect = typeof rule.effect === "string" ? rule.effect.trim().toLowerCase() : "";
+    if (effect === "allow") return "on";
+    if (effect === "deny") return "off";
+    return null;
+  }
+
+  return null;
+}
+
+export function resolveBaseMode(agent: unknown, agentInfo?: unknown): BaseMode | null {
+  const subagentSwitch = resolveSubagentHarnessSwitch(agentInfo);
+  if (subagentSwitch === "off") return null;
+
+  const name = extractAgentId(agent).toLowerCase();
   if (name === "plan" || name.endsWith("/plan")) return "plan";
   if (name === "build" || name.endsWith("/build")) return "build";
+
+  if (subagentSwitch === "on") return "build";
   return null;
+}
+
+export function hasAllMetaTools(tools: unknown): boolean {
+  if (!tools || typeof tools !== "object") return false;
+  const map = tools as Record<string, unknown>;
+  for (const name of ALL_META_TOOLS) {
+    if (!(name in map)) return false;
+  }
+  return true;
+}
+
+async function loadAgentInfo(context: any, agent: unknown): Promise<AgentInfoLike | null> {
+  if (agent && typeof agent === "object" && "mode" in agent && "permissions" in agent) {
+    return agent as AgentInfoLike;
+  }
+  const agentID = extractAgentId(agent);
+  if (!agentID || typeof context?.agent?.get !== "function") return null;
+  try {
+    const res = await context.agent.get({ agentID });
+    if (res && typeof res === "object" && "data" in res) {
+      return (res as { data?: AgentInfoLike }).data ?? null;
+    }
+    return (res as AgentInfoLike) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function isDeepSeekModel(model: any): boolean {
@@ -86,7 +147,7 @@ export default {
           draft.add({
             name: mt.name,
             description: mt.description,
-            options: { codemode: false },
+            options: { codemode: false, permission: HARNESS_PERMISSION_ACTION },
             input: mt.input,
             output: mt.output,
             execute: mt.execute,
@@ -126,8 +187,9 @@ export default {
     if (context?.session?.hook) {
       await context.session.hook("context", async (ctx: any) => {
         const sessionId = String(ctx?.sessionID ?? "default");
-        const baseMode = resolveBaseMode(ctx?.agent);
-        const enabled = shouldEnable(baseMode, ctx?.model);
+        const agentInfo = await loadAgentInfo(context, ctx?.agent);
+        const baseMode = resolveBaseMode(ctx?.agent, agentInfo);
+        const enabled = shouldEnable(baseMode, ctx?.model) && hasAllMetaTools(ctx?.tools);
         sessionActive.set(sessionId, enabled);
 
         if (!enabled || !baseMode) {

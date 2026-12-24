@@ -73,6 +73,26 @@ opencode plugin add github:creeper5820/opencode-deepseek-harness#<tag-or-commit>
 /deepseek-mode [on|off|auto|status]
 ```
 
+### Subagent 显式开关
+
+默认情况下插件仅对 `plan` 和 `build` 生效，对 `explore`、`general`、自定义 `subagent` 不生效。
+如需为特定 `mode: subagent` 的代理开启或关闭 harness，可在对应 subagent `.md` 文件的
+`permissions` 中声明 `deepseek_harness` 规则（仅对 `mode: subagent` 生效）：
+
+```yaml
+---
+mode: subagent
+permissions:
+  - action: deepseek_harness
+    resource: "*"
+    effect: allow # allow = 开启，deny = 关闭
+---
+```
+
+- `effect: allow`：为该 subagent 启用 harness（按 `build` 模式执行，受全局 `OPENCODE_DEEPSEEK_HARNESS` 与模型匹配规则约束）。
+- `effect: deny`：明确禁用该 subagent 的 harness（优先级高于名称匹配与 `/deepseek-mode on`）。
+- 未配置该规则：保持默认不生效行为。
+
 ## 工作流
 
 1. `THINK`：模型拟定迭代契约并调用 `commit_contract`。
